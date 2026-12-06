@@ -1,0 +1,6 @@
+{
+  "name": "Dr. Sheikh Shahid — Dental Atelier",
+  "description": "The Art of Your Perfect Smile. Advanced Dentistry, Thoughtful Smile Design, and Personalised Care by Dr. Sheikh Shahid.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
