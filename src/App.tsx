@@ -1,17 +1,25 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, useScroll, useSpring } from 'motion/react';
 import { Moon, Sun } from 'lucide-react';
 import type { PublicSitePayload } from './shared/types';
+import { DEFAULT_PUBLIC_SITE_DATA } from './shared/defaultSiteData';
 import { Navbar } from './components/Navbar';
 import { HeroPhotoTrail } from './components/HeroPhotoTrail';
-import { DentalAnatomy3D } from './components/DentalAnatomy3D';
 import { AboutSection } from './components/AboutSection';
 import { TreatmentsSection } from './components/TreatmentsSection';
 import { SmileGallerySection } from './components/SmileGallerySection';
 import { WhyChooseAndTestimonials } from './components/WhyChooseAndTestimonials';
 import { BookingSection } from './components/BookingSection';
-import { ContactSection } from './components/ContactSection';
-import { AdminPortal } from './components/AdminPortal';
+
+const DentalAnatomy3D = lazy(() =>
+  import('./components/DentalAnatomy3D').then((m) => ({ default: m.DentalAnatomy3D })),
+);
+const ContactSection = lazy(() =>
+  import('./components/ContactSection').then((m) => ({ default: m.ContactSection })),
+);
+const AdminPortal = lazy(() =>
+  import('./components/AdminPortal').then((m) => ({ default: m.AdminPortal })),
+);
 
 const HERO_TRAIL_FALLBACK = [
   {
@@ -96,12 +104,19 @@ export default function App() {
   const fetchSiteData = useCallback(async () => {
     try {
       const res = await fetch('/api/public/site');
-      if (!res.ok) throw new Error('Unable to load clinic content.');
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        // Static deployment (e.g. Vercel static output without Node API server): render bundled clinic content cleanly
+        setSiteData((prev) => prev ?? DEFAULT_PUBLIC_SITE_DATA);
+        setLoadError('');
+        return;
+      }
       const payload = (await res.json()) as PublicSitePayload;
       setSiteData(payload);
       setLoadError('');
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Unable to reach clinic server.');
+    } catch {
+      setSiteData((prev) => prev ?? DEFAULT_PUBLIC_SITE_DATA);
+      setLoadError('');
     }
   }, []);
 
@@ -154,12 +169,22 @@ export default function App() {
     return (
       <>
         {quotaBanner}
-        <AdminPortal
-          isDark={isDark}
-          onToggleTheme={() => setIsDark((d) => !d)}
-          onExitAdmin={() => navigateTo('public')}
-          onPublicDataChanged={fetchSiteData}
-        />
+        <Suspense
+          fallback={
+            <div className="flex min-h-screen items-center justify-center bg-[#F8F5EE] dark:bg-[#111614] px-6">
+              <p className="font-editorial text-2xl text-[#646B67] dark:text-[#B5BCB7]">
+                Loading Admin Portal...
+              </p>
+            </div>
+          }
+        >
+          <AdminPortal
+            isDark={isDark}
+            onToggleTheme={() => setIsDark((d) => !d)}
+            onExitAdmin={() => navigateTo('public')}
+            onPublicDataChanged={fetchSiteData}
+          />
+        </Suspense>
       </>
     );
   }
@@ -224,10 +249,23 @@ export default function App() {
             onSelectTreatment={handleSelectTreatment}
           />
 
-          <DentalAnatomy3D
-            isDark={isDark}
-            onBookConsult={() => scrollToSection('booking')}
-          />
+          <Suspense
+            fallback={
+              <section
+                id="atelier-3d"
+                className="flex min-h-[620px] items-center justify-center border-y border-[#1C201E]/10 dark:border-[#F4EFE6]/10 bg-[#F2EDE3] dark:bg-[#131917]"
+              >
+                <p className="font-editorial text-2xl text-[#646B67] dark:text-[#B5BCB7]">
+                  Loading Interactive 3D Molar...
+                </p>
+              </section>
+            }
+          >
+            <DentalAnatomy3D
+              isDark={isDark}
+              onBookConsult={() => scrollToSection('booking')}
+            />
+          </Suspense>
 
           <SmileGallerySection items={siteData.gallery} />
 
@@ -244,10 +282,20 @@ export default function App() {
             onBookingCreated={fetchSiteData}
           />
 
-          <ContactSection
-            contact={siteData.contact}
-            mapsQuotaExceeded={mapsQuotaExceeded}
-          />
+          <Suspense
+            fallback={
+              <section id="contact" className="mx-auto max-w-7xl px-6 py-20 lg:px-10">
+                <p className="font-editorial text-2xl text-[#646B67] dark:text-[#B5BCB7]">
+                  Loading Clinic Map...
+                </p>
+              </section>
+            }
+          >
+            <ContactSection
+              contact={siteData.contact}
+              mapsQuotaExceeded={mapsQuotaExceeded}
+            />
+          </Suspense>
         </motion.main>
       )}
 

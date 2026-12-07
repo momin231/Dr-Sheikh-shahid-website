@@ -12,6 +12,10 @@ import {
   formatTime12h,
   getNextAvailableDates,
 } from '../shared/scheduling';
+import {
+  createStaticFallbackAppointment,
+  getStaticFallbackSlots,
+} from '../shared/defaultSiteData';
 
 interface BookingSectionProps {
   treatments: Treatment[];
@@ -76,35 +80,47 @@ export function BookingSection({
     }
   }, [selectedDate, upcomingDates]);
 
-  const fetchSlots = useCallback(async (date: string, tId: string) => {
-    if (!date) return;
-    setLoadingSlots(true);
-    setErrorMsg('');
-    try {
-      const params = new URLSearchParams({ date });
-      if (tId) params.set('treatmentId', tId);
-      const res = await fetch(`/api/public/slots?${params.toString()}`);
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || 'Unable to load available time slots.');
-        setSlots([]);
-        setClosedReason(undefined);
-      } else {
-        setSlots(data.slots || []);
-        setClosedReason(data.closedReason);
+  const fetchSlots = useCallback(
+    async (date: string, tId: string) => {
+      if (!date) return;
+      setLoadingSlots(true);
+      setErrorMsg('');
+      const selectedDuration = treatments.find((t) => t.id === tId)?.durationMinutes;
+      const applySlots = (nextSlots: TimeSlotInfo[], reason?: string) => {
+        setSlots(nextSlots);
+        setClosedReason(reason);
         setSelectedSlot((prev) => {
-          const stillOpen = (data.slots || []).some(
-            (s: TimeSlotInfo) => s.time === prev && s.available,
-          );
+          const stillOpen = nextSlots.some((s) => s.time === prev && s.available);
           return stillOpen ? prev : '';
         });
+      };
+      try {
+        const params = new URLSearchParams({ date });
+        if (tId) params.set('treatmentId', tId);
+        const res = await fetch(`/api/public/slots?${params.toString()}`);
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          const fallback = getStaticFallbackSlots(date, availability, selectedDuration);
+          applySlots(fallback.slots, fallback.closedReason);
+          return;
+        }
+        const data = await res.json();
+        if (!res.ok) {
+          setErrorMsg(data.error || 'Unable to load available time slots.');
+          setSlots([]);
+          setClosedReason(undefined);
+        } else {
+          applySlots(data.slots || [], data.closedReason);
+        }
+      } catch {
+        const fallback = getStaticFallbackSlots(date, availability, selectedDuration);
+        applySlots(fallback.slots, fallback.closedReason);
+      } finally {
+        setLoadingSlots(false);
       }
-    } catch {
-      setErrorMsg('Connection issue while loading available times.');
-    } finally {
-      setLoadingSlots(false);
-    }
-  }, []);
+    },
+    [availability, treatments],
+  );
 
   useEffect(() => {
     fetchSlots(selectedDate, treatmentId);
@@ -142,6 +158,34 @@ export function BookingSection({
     }
 
     setSubmitting(true);
+    const completeStaticBooking = () => {
+      if (!selectedTreatment) {
+        setErrorMsg('Please select a treatment.');
+        return;
+      }
+      const result = createStaticFallbackAppointment({
+        treatment: selectedTreatment,
+        date: selectedDate,
+        timeSlot: selectedSlot,
+        patientName: patientName.trim(),
+        patientPhone: patientPhone.trim(),
+        patientEmail: patientEmail.trim(),
+        message: message.trim(),
+        availability,
+      });
+      if (!result.ok) {
+        setErrorMsg(result.error);
+        fetchSlots(selectedDate, treatmentId);
+        return;
+      }
+      setConfirmedAppt(result.appointment);
+      setSelectedSlot('');
+      setPatientName('');
+      setPatientPhone('');
+      setPatientEmail('');
+      setMessage('');
+      fetchSlots(selectedDate, treatmentId);
+    };
     try {
       const res = await fetch('/api/public/appointments', {
         method: 'POST',
@@ -156,6 +200,11 @@ export function BookingSection({
           message: message.trim(),
         }),
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        completeStaticBooking();
+        return;
+      }
       const data = await res.json();
       if (!res.ok) {
         setErrorMsg(data.error || 'Could not complete your booking request.');
